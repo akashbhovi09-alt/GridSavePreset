@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>GridSave</title>
+    <link rel="stylesheet" href="css/styleUi.css">
+</head>
+<body>
+
+    <div class="container">
+        <!-- Header / Controls -->
+        <div class="controls">
+            <button id="btn-pick-folder" class="secondary-btn">📂 Pick Preset Folder</button>
+            <div id="folder-path-display" class="path-display">No folder selected</div>
+        </div>
+
+        <!-- Main Action -->
+        <div class="main-action">
+            <button id="btn-save-grid" class="primary-btn">
+                <span class="icon">+</span> Save GRID from comp
+            </button>
+        </div>
+
+        <!-- Preview Area -->
+        <div class="preview-section">
+            <div class="image-container">
+                <img id="grid-preview-img" src="" alt="Select a grid number to preview" style="display:none;">
+                <div id="placeholder-text">No Grid Selected</div>
+            </div>
+        </div>
+
+        <!-- Grid Buttons List -->
+        <div class="grid-list-label">Saved Grids:</div>
+        <div id="grid-buttons-container" class="grid-buttons">
+            <!-- Buttons 1, 2, 3 will appear here dynamically -->
+        </div>
+    </div>
+
+    <!-- CEP Scripts -->
+    <script src="js/libs/CSInterface.js"></script>
+    
+    <!-- 1. Main Setup (Globals) -->
+    <script src="js/main.js"></script>
+    
+    <!-- 2. UI Logic (Functions) -->
+    <script src="js/Uijs.js"></script>
+</body>
+</html>
