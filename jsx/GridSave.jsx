@@ -1,26 +1,54 @@
 // =========================================================
 // Host Script - Logic for After Effects
-// Integrated with features from "FilePicker.jsx"
 // =========================================================
 
 if (typeof $._DTCGrid === "undefined") {
     $._DTCGrid = {};
 }
 
-// State
 $._DTCGrid.currentPath = "";
 
-// ---------------------------------------------------------
-// Persistence (Using app.settings as requested)
-// ---------------------------------------------------------
+// --- UTILS: JSON & File Handling (From your working code) ---
+
+$._DTCGrid.writeTextFile = function(filePath, content) {
+    try {
+        var file = new File(filePath);
+        var parentFolder = file.parent;
+        if (!parentFolder.exists) parentFolder.create();
+        
+        file.open("w");
+        file.encoding = "UTF-8";
+        file.write(content);
+        file.close();
+        return true;
+    } catch (e) {
+        return false;
+    }
+};
+
+$._DTCGrid.readTextFile = function(filePath) {
+    var file = new File(filePath);
+    if (!file.exists) return null;
+    
+    try {
+        file.open("r");
+        file.encoding = "UTF-8";
+        var content = file.read();
+        file.close();
+        return content;
+    } catch (e) {
+        return null;
+    }
+};
+
+// --- SETTINGS (Persistence) ---
+
 $._DTCGrid.getStoredBasePath = function() {
     var prefSection = "DTC_Grid_Extension";
     var prefKey = "basePath";
     
     if (app.settings.haveSetting(prefSection, prefKey)) {
         $._DTCGrid.currentPath = app.settings.getSetting(prefSection, prefKey);
-        
-        // Validate it still exists
         var f = new Folder($._DTCGrid.currentPath);
         if (f.exists) {
             return $._DTCGrid.currentPath;
@@ -34,60 +62,55 @@ $._DTCGrid.savePathSetting = function(path) {
     $._DTCGrid.currentPath = path;
 };
 
-// ---------------------------------------------------------
-// Folder Picking
-// ---------------------------------------------------------
+// --- ACTIONS ---
+
 $._DTCGrid.pickFolder = function() {
     try {
         var baseFolder = Folder.selectDialog("Select Preset Root Folder");
         if (baseFolder === null) return "ERROR:CANCELED";
 
-        // Create/Select the specific subfolder "DTC_Grids"
         var gridsFolder = new Folder(baseFolder.fsName + "/DTC_Grids");
         if (!gridsFolder.exists) {
             gridsFolder.create();
         }
 
-        // Store this specific path (ROOT/DTC_Grids)
         $._DTCGrid.savePathSetting(gridsFolder.fsName);
-        
         return gridsFolder.fsName;
     } catch(e) {
         return "ERROR:" + e.toString();
     }
 };
 
-// ---------------------------------------------------------
-// Grid Snapshot Logic
-// ---------------------------------------------------------
+$._DTCGrid.getGridIndex = function() {
+    if ($._DTCGrid.currentPath === "") $._DTCGrid.getStoredBasePath();
+    if ($._DTCGrid.currentPath === "") return "[]";
+
+    // Read the JSON index
+    var jsonPath = $._DTCGrid.currentPath + "/grid_index.json";
+    var content = $._DTCGrid.readTextFile(jsonPath);
+    
+    if (content) return content;
+    
+    // Fallback: If JSON missing, return empty array (or we could scan folder)
+    return "[]"; 
+};
+
 $._DTCGrid.saveSnapshot = function() {
     try {
         // 1. Validate Path
-        if ($._DTCGrid.currentPath === "") {
-            // Try to load from settings if memory is empty
-            $._DTCGrid.getStoredBasePath(); 
-        }
-
-        if ($._DTCGrid.currentPath === "") {
-            return JSON.stringify({ status: "error", message: "No folder path set." });
-        }
+        if ($._DTCGrid.currentPath === "") $._DTCGrid.getStoredBasePath();
+        if ($._DTCGrid.currentPath === "") return JSON.stringify({ status: "error", message: "No folder path set." });
 
         var destFolder = new Folder($._DTCGrid.currentPath);
-        if (!destFolder.exists) {
-            return JSON.stringify({ status: "error", message: "Destination folder no longer exists." });
-        }
+        if (!destFolder.exists) return JSON.stringify({ status: "error", message: "Folder not found." });
 
         app.beginUndoGroup("Save Grid Snapshot");
 
+        // 2. Find "Grid" Comp
         var gridCompName = "Grid";
         var proj = app.project;
+        if (!proj) return JSON.stringify({ status: "error", message: "No project open." });
 
-        // 2. Check project
-        if (!proj) {
-            return JSON.stringify({ status: "error", message: "No project open." });
-        }
-
-        // 3. Find the "Grid" comp
         var gridComp = null;
         for (var i = 1; i <= proj.numItems; i++) {
             var item = proj.item(i);
@@ -99,47 +122,63 @@ $._DTCGrid.saveSnapshot = function() {
 
         if (!gridComp) {
             app.endUndoGroup();
-            return JSON.stringify({ status: "error", message: "Comp named 'Grid' not found in project." });
+            return JSON.stringify({ status: "error", message: "Comp 'Grid' not found." });
         }
 
-        // 4. Determine next incremental number
-        var files = destFolder.getFiles();
+        // 3. Determine ID (Read JSON Index first)
+        var jsonPath = destFolder.fsName + "/grid_index.json";
+        var indexContent = $._DTCGrid.readTextFile(jsonPath);
+        var gridIndex = [];
+        if (indexContent) {
+            try { gridIndex = JSON.parse(indexContent); } catch(e){}
+        }
+
+        // Find max ID from JSON
         var maxId = 0;
+        for (var j=0; j<gridIndex.length; j++) {
+            if (gridIndex[j].id > maxId) maxId = gridIndex[j].id;
+        }
         
+        // Also check files (safety net)
+        var files = destFolder.getFiles();
         for (var f = 0; f < files.length; f++) {
-            var fileName = files[f].name;
-            var match = fileName.match(/^(\d+)\.(png|jpg|jpeg)$/i);
+            var match = files[f].name.match(/^(\d+)\.(png|jpg)$/i);
             if (match) {
-                var id = parseInt(match[1]);
-                if (id > maxId) maxId = id;
+                var fid = parseInt(match[1]);
+                if (fid > maxId) maxId = fid;
             }
         }
 
         var newId = maxId + 1;
-        var newFileName = newId + ".png";
-        var file = new File(destFolder.fsName + "/" + newFileName);
+        var fileName = newId + ".png";
+        var file = new File(destFolder.fsName + "/" + fileName);
 
-        // 5. Save Frame
+        // 4. Save Image
         var originalRes = gridComp.resolutionFactor.slice();
-        gridComp.resolutionFactor = [1, 1]; // Full Res
+        gridComp.resolutionFactor = [1, 1];
 
         try {
-            gridComp.saveFrameToPng(0, file); // Time 0
+            gridComp.saveFrameToPng(0, file);
         } catch (e) {
             gridComp.resolutionFactor = originalRes;
             app.endUndoGroup();
-            return JSON.stringify({ status: "error", message: "Failed to save frame: " + e.toString() });
+            return JSON.stringify({ status: "error", message: "Save failed: " + e.toString() });
         }
 
         gridComp.resolutionFactor = originalRes;
+        
+        // 5. Update JSON Index
+        gridIndex.push({ id: newId, fileName: fileName });
+        $._DTCGrid.writeTextFile(jsonPath, JSON.stringify(gridIndex));
+
         app.endUndoGroup();
 
-        // 6. Return Success
         return JSON.stringify({
             status: "success",
             id: newId,
-            fileName: newFileName,
-            fullPath: file.fsName
+            fileName: fileName,
+            // Return folder path so JS can construct URL
+            folderPath: destFolder.fsName 
         });
 
     } catch(err) {

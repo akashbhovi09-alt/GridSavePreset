@@ -1,25 +1,20 @@
-/* global csInterface, fs, path */
+/* global csInterface */
 
 // =========================================================
 // 1. Utilities & Globals
 // =========================================================
 
-// Global State
 let currentFolderPath = ""; 
 let currentSelection = null;
 
-// Promise wrapper for CSInterface.evalScript
+// Helper: Promise wrapper for evalScript (Matches your working code)
 function evalScript(script) {
     return new Promise((resolve, reject) => {
-        // ALWAYS access via window.csInterface to ensure we get the instance from main.js
         var csi = window.csInterface;
-        
         if (!csi) {
-            console.error("CSInterface is undefined. Check if CSInterface.js is included in index.html");
             reject("CSInterface not initialized");
             return;
         }
-
         csi.evalScript(script, (res) => {
             if (res === "undefined" || res === "null") resolve(null);
             else if (res && res.toString().startsWith("ERROR:")) reject(res);
@@ -28,14 +23,27 @@ function evalScript(script) {
     });
 }
 
+// Helper: Construct File URL (EXACT LOGIC FROM YOUR WORKING CODE)
+function getFileUrl(folderPath, fileName) {
+    if (!folderPath || !fileName) return "";
+    
+    // 1. Normalize slashes
+    const root = folderPath.replace(/\\/g, '/');
+    
+    // 2. Ensure root starts with / (Crucial for Windows file:///)
+    const cleanRoot = root.startsWith('/') ? root : '/' + root;
+    
+    // 3. Construct full path
+    // Using simple concatenation like your working example
+    return `file://${cleanRoot}/${fileName}`;
+}
+
 // =========================================================
 // 2. Initialization
 // =========================================================
 
 window.onload = async () => {
-    console.log("UI loaded.");
-
-    // Restore the stored base path from After Effects settings (Persistence)
+    // Restore the stored base path
     try {
         const storedPath = await evalScript("$._DTCGrid.getStoredBasePath()");
         if (storedPath && storedPath !== "" && storedPath !== "MOCK_SUCCESS") {
@@ -44,18 +52,15 @@ window.onload = async () => {
             refreshGridButtons();
         }
     } catch (e) {
-        console.log("No stored path found or error:", e);
+        console.log("No stored path found");
     }
 
-    // Attach Event Listeners
+    // Attach Listeners
     var btnPick = document.getElementById('btn-pick-folder');
     var btnSave = document.getElementById('btn-save-grid');
 
     if(btnPick) btnPick.addEventListener('click', handlePickFolder);
-    else console.error("Button btn-pick-folder not found in HTML");
-
     if(btnSave) btnSave.addEventListener('click', handleSaveGrid);
-    else console.error("Button btn-save-grid not found in HTML");
 };
 
 // =========================================================
@@ -64,16 +69,14 @@ window.onload = async () => {
 
 async function handlePickFolder() {
     try {
-        // Calls the JSX function which opens the Native OS Dialog
         const newPath = await evalScript("$._DTCGrid.pickFolder()");
-        
         if (newPath && newPath !== "ERROR:CANCELED") {
             currentFolderPath = newPath;
             updatePathDisplay(currentFolderPath);
             refreshGridButtons();
         }
     } catch (e) {
-        alert("Error picking folder: " + e);
+        alert("Error: " + e);
     }
 }
 
@@ -83,30 +86,29 @@ async function handleSaveGrid() {
         return;
     }
 
-    // Trigger the save in JSX
     try {
         const resultJSON = await evalScript("$._DTCGrid.saveSnapshot()");
-        
-        // Check for mock response
-        if (resultJSON === "MOCK_SUCCESS") return;
+        if (!resultJSON || resultJSON === "MOCK_SUCCESS") return;
 
-        // Parse the result
         const res = JSON.parse(resultJSON);
 
         if (res.status === "success") {
+            // Refresh list from JSON
             refreshGridButtons();
-            selectGrid(res.id, res.fullPath);
+            
+            // Select new grid
+            selectGrid(res.id, res.fileName);
         } else {
             alert(res.message);
         }
     } catch (e) {
         console.error(e);
-        alert("Failed to save grid. See console for details.");
+        alert("Failed to save grid.");
     }
 }
 
 // =========================================================
-// 4. UI Updates & File System (Node.js)
+// 4. UI Updates
 // =========================================================
 
 function updatePathDisplay(pathStr) {
@@ -117,41 +119,25 @@ function updatePathDisplay(pathStr) {
     }
 }
 
-function refreshGridButtons() {
+async function refreshGridButtons() {
     if (!currentFolderPath) return;
-
-    // Use window.fs and window.path to ensure access
-    const fs = window.fs;
-    const path = window.path;
     
-    // The folder path stored in JSX already points to ".../DTC_Grids"
-    // So we read it directly.
-    const dtcPath = currentFolderPath;
     const container = document.getElementById('grid-buttons-container');
     if (!container) return;
-    
-    container.innerHTML = ""; // Clear existing
-
-    if (!fs || !fs.existsSync(dtcPath)) {
-        return; 
-    }
+    container.innerHTML = "Loading...";
 
     try {
-        const files = fs.readdirSync(dtcPath);
-        
+        // Read the JSON index instead of fs.readdir
+        const jsonStr = await evalScript("$._DTCGrid.getGridIndex()");
+        container.innerHTML = ""; // Clear loading text
+
         let gridFiles = [];
-        
-        files.forEach((file) => {
-            // Match "1.png", "2.jpg"
-            const match = file.match(/^(\d+)\.(png|jpg|jpeg)$/i);
-            if (match) {
-                gridFiles.push({
-                    id: parseInt(match[1]),
-                    fileName: file,
-                    fullPath: path.join(dtcPath, file)
-                });
-            }
-        });
+        try {
+            gridFiles = JSON.parse(jsonStr);
+        } catch(e) {
+            console.log("JSON parse error or empty");
+            gridFiles = [];
+        }
 
         // Sort Ascending
         gridFiles.sort((a, b) => a.id - b.id);
@@ -161,35 +147,35 @@ function refreshGridButtons() {
             const btn = document.createElement('button');
             btn.className = 'grid-btn';
             btn.innerText = grid.id;
-            btn.onclick = () => selectGrid(grid.id, grid.fullPath);
+            // Pass fileName (e.g., "1.png") to selectGrid
+            btn.onclick = () => selectGrid(grid.id, grid.fileName);
             container.appendChild(btn);
         });
 
     } catch (e) {
-        console.error("Error reading directory:", e);
+        console.error("Error refreshing grids:", e);
+        container.innerHTML = "Error loading grids";
     }
 }
 
-function selectGrid(id, imagePath) {
+function selectGrid(id, fileName) {
     currentSelection = id;
     
     const img = document.getElementById('grid-preview-img');
     const placeholder = document.getElementById('placeholder-text');
     
     if (img && placeholder) {
-        // Normalize path for URL (replace backslashes with forward slashes)
-        let cleanPath = imagePath.replace(/\\/g, '/');
-        // Ensure it starts with / if on Mac/Linux or looks like a protocol path
-        if (!cleanPath.startsWith('/') && !cleanPath.includes(':')) {
-            cleanPath = '/' + cleanPath;
-        }
-
-        // Add timestamp to prevent caching
-        img.src = "file://" + cleanPath + "?" + new Date().getTime(); 
+        // Construct URL using the working code's logic
+        const fullUrl = getFileUrl(currentFolderPath, fileName);
+        
+        // Add timestamp to force refresh
+        img.src = fullUrl + "?t=" + new Date().getTime(); 
+        
         img.style.display = 'block';
         placeholder.style.display = 'none';
 
         img.onerror = () => {
+            console.error("Failed to load image at:", fullUrl);
             img.style.display = 'none';
             placeholder.innerText = "Error loading image";
             placeholder.style.display = 'block';
