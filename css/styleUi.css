@@ -24,10 +24,14 @@ body {
 
 .path-display {
     font-size: 10px;
-    color: #666;
+    color: #888;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    background: #1a1a1a;
+    padding: 4px;
+    border-radius: 3px;
+    border: 1px solid #333;
 }
 
 /* Buttons */
@@ -55,11 +59,12 @@ button:active {
     color: white;
     font-weight: bold;
     border: none;
-    padding: 8px;
+    padding: 10px;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
+    font-size: 13px;
 }
 
 .primary-btn:hover {
@@ -73,19 +78,21 @@ button:active {
 .icon {
     font-size: 16px;
     line-height: 1;
+    font-weight: bold;
 }
 
 /* Preview Section */
 .preview-section {
     background-color: #1a1a1a;
     border: 1px solid #333;
-    height: 150px;
+    height: 460px;
     display: flex;
     align-items: center;
     justify-content: center;
     border-radius: 4px;
     overflow: hidden;
     position: relative;
+    padding: 5px;
 }
 
 .image-container {
@@ -97,9 +104,17 @@ button:active {
 }
 
 #grid-preview-img {
+    /* Base fit */
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
+    
+    /* Zoom 2x as requested */
+    transform: scale(2);
+    transform-origin: center center;
+    
+    /* Optional: Adds a slight shadow to make it pop */
+    box-shadow: 0 4px 6px rgba(0,0,0,0.3); 
 }
 
 #placeholder-text {
@@ -111,6 +126,7 @@ button:active {
 .grid-list-label {
     margin-top: 5px;
     font-weight: bold;
+    color: #ccc;
 }
 
 .grid-buttons {
@@ -122,18 +138,26 @@ button:active {
 }
 
 .grid-btn {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     display: flex;
     align-items: center;
     justify-content: center;
     background-color: #333;
     border: 1px solid #555;
     font-weight: bold;
+    color: #ccc;
+    font-size: 12px;
+}
+
+.grid-btn:hover {
+    background-color: #444;
+    border-color: #777;
 }
 
 .grid-btn.active {
     border-color: #2d8ceb;
     background-color: #2d8ceb;
     color: white;
+    box-shadow: 0 0 5px rgba(45, 140, 235, 0.5);
 }
